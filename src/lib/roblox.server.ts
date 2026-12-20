@@ -2,26 +2,34 @@ import { slugify, type Catalog, type Game } from './catalog';
 import { discoveredUniverseIds } from './roblox-index.generated';
 
 // The generated ID set is persisted and expanded by the scheduled GitHub Actions crawler.
-const defaultSortIds = ['top-playing-now','top-trending','up-and-coming','top-revisited','fun-with-friends'];
-const sessionId = crypto.randomUUID();
 let cache: Catalog | null = null;
 let pending: Promise<Catalog> | null = null;
 
 async function request(url: string) {
-  for (let attempt = 0; attempt < 3; attempt++) {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 6; attempt++) {
     try {
       const response = await fetch(url, {
         headers: { 'Accept': 'application/json' },
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(20000),
       });
       if (response.ok) return await response.json();
-      if (response.status !== 429 && response.status < 500) throw new Error(`Roblox returned ${response.status}`);
+      const retryable = response.status === 429 || response.status >= 500;
+      const error = new Error(`Roblox returned ${response.status}`);
+      if (!retryable) throw error;
+      lastError = error;
+      const retryAfter = Number(response.headers.get('retry-after'));
+      const delay = Number.isFinite(retryAfter) && retryAfter > 0
+        ? Math.min(retryAfter * 1000, 15000)
+        : Math.min(1000 * 2 ** attempt, 12000);
+      await new Promise(resolve => setTimeout(resolve, delay));
     } catch (error) {
-      if (attempt === 2) throw error;
+      lastError = error;
+      if (attempt === 5) break;
+      await new Promise(resolve => setTimeout(resolve, Math.min(750 * 2 ** attempt, 10000)));
     }
-    await new Promise(resolve => setTimeout(resolve, 350 * (attempt + 1)));
   }
-  throw new Error('Roblox discovery is temporarily unavailable');
+  throw lastError ?? new Error('Roblox API request failed after retries');
 }
 
 function collectIds(value: unknown, ids: Set<number>) {
@@ -40,44 +48,21 @@ function collectIds(value: unknown, ids: Set<number>) {
   }
 }
 
-function collectSortIds(value: unknown, ids: Set<string>) {
-  if (!value || typeof value !== 'object') return;
-  if (Array.isArray(value)) {
-    for (const item of value) collectSortIds(item, ids);
-    return;
-  }
-  const record = value as Record<string, unknown>;
-  if (typeof record.sortId === 'string' && record.sortId.length < 100) ids.add(record.sortId);
-  for (const child of Object.values(record)) {
-    if (child && typeof child === 'object') collectSortIds(child, ids);
-  }
-}
-
 async function discoverUniverseIds() {
-  const ids = new Set<number>(discoveredUniverseIds);
-  const sortsTask = (async () => {
-    const sorts = await request(`https://apis.roblox.com/explore-api/v1/get-sorts?sessionId=${sessionId}&device=computer&country=all`);
-    const sortIds = new Set<string>(defaultSortIds);
-    collectSortIds(sorts, sortIds);
-    const selectedSorts = [...sortIds].slice(0, 20);
-    const contents = await Promise.allSettled(selectedSorts.map(sortId =>
-      request(`https://apis.roblox.com/explore-api/v1/get-sort-content?sessionId=${sessionId}&sortId=${encodeURIComponent(sortId)}&device=computer&country=all`)
-    ));
-    for (const result of contents) {
-      if (result.status === 'fulfilled') collectIds(result.value, ids);
-    }
-  })();
-  const sortsResult = await Promise.allSettled([sortsTask]);
-  if (sortsResult[0]?.status === 'rejected') console.error('Roblox Discover feed unavailable', sortsResult[0].reason);
-  return [...ids];
+  // Use the persisted index as the reliable baseline. Live Discover feeds are
+  // intentionally not required for page rendering because they can rate-limit.
+  return [...new Set(discoveredUniverseIds)];
 }
 
 async function load(): Promise<Catalog> {
   try {
     const universeIds = await discoverUniverseIds();
     const chunks: number[][] = [];
-    for (let i = 0; i < universeIds.length; i += 50) chunks.push(universeIds.slice(i, i + 50));
-    const settled = await Promise.allSettled(chunks.map(async ids => {
+    for (let i = 0; i < universeIds.length; i += 10) chunks.push(universeIds.slice(i, i + 10));
+    const settled: PromiseSettledResult<Game[]>[] = [];
+    for (const ids of chunks) {
+      try {
+        const games = await (async () => {
       const csv = ids.join(',');
       const [details, images, votes] = await Promise.all([
         request(`https://games.roblox.com/v1/games?universeIds=${csv}`),
@@ -101,7 +86,13 @@ async function load(): Promise<Catalog> {
           upVotes: vote?.upVotes ?? null, downVotes: vote?.downVotes ?? null,
         } satisfies Game;
       });
-    }));
+        })();
+        settled.push({ status: 'fulfilled', value: games });
+      } catch (reason) {
+        settled.push({ status: 'rejected', reason });
+        console.error('Roblox game batch failed', reason);
+      }
+    }
     const results = settled.filter((result): result is PromiseFulfilledResult<Game[]> => result.status === 'fulfilled').map(result => result.value);
     if (!results.length) {
       const failed = settled.find((result): result is PromiseRejectedResult => result.status === 'rejected');
