@@ -1,5 +1,20 @@
 {
   "version": "7",
   "dialect": "postgresql",
-  "entries": []
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797809780393,
+      "tag": "0000_create_trgi_catalog",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797809793555,
+      "tag": "0001_secure_trgi_catalog_access",
+      "breakpoints": true
+    }
+  ]
 }

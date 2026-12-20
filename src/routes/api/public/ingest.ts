@@ -26,29 +26,29 @@ function validGame(value: unknown): value is IncomingGame {
   const g = value as Record<string, unknown>;
   const positiveId = (v: unknown) => Number.isSafeInteger(Number(v)) && Number(v) > 0;
   const nonNegative = (v: unknown) => Number.isFinite(Number(v)) && Number(v) >= 0;
-  return positiveId(g.universe_id) && positiveId(g.place_id) &&
-    typeof g.name === 'string' && g.name.length > 0 && g.name.length <= 200 &&
-    typeof g.slug === 'string' && g.slug.length > 0 && g.slug.length <= 240 &&
-    typeof g.description === 'string' && g.description.length <= 10000 &&
-    nonNegative(g.playing) && nonNegative(g.visits) &&
-    typeof g.genre === 'string' && g.genre.length <= 100 &&
-    typeof g.subgenre === 'string' && g.subgenre.length <= 100 &&
-    (g.image === null || (typeof g.image === 'string' && g.image.length <= 2048)) &&
-    (g.rating === null || (Number.isFinite(Number(g.rating)) && Number(g.rating) >= 0 && Number(g.rating) <= 100)) &&
-    (g.up_votes === null || nonNegative(g.up_votes)) &&
-    (g.down_votes === null || nonNegative(g.down_votes)) &&
-    (g.updated_at === null || (typeof g.updated_at === 'string' && Number.isFinite(Date.parse(g.updated_at)))) &&
-    positiveId(g.max_players) &&
-    (g.creator_id === null || positiveId(g.creator_id)) &&
-    (g.creator_type === null || g.creator_type === 'User' || g.creator_type === 'Group') &&
-    (g.creator_name === null || (typeof g.creator_name === 'string' && g.creator_name.length <= 200));
+  return positiveId(g['universe_id']) && positiveId(g['place_id']) &&
+    typeof g['name'] === 'string' && g['name'].length > 0 && g['name'].length <= 200 &&
+    typeof g['slug'] === 'string' && g['slug'].length > 0 && g['slug'].length <= 240 &&
+    typeof g['description'] === 'string' && g['description'].length <= 10000 &&
+    nonNegative(g['playing']) && nonNegative(g['visits']) &&
+    typeof g['genre'] === 'string' && g['genre'].length <= 100 &&
+    typeof g['subgenre'] === 'string' && g['subgenre'].length <= 100 &&
+    (g['image'] === null || (typeof g['image'] === 'string' && g['image'].length <= 2048)) &&
+    (g['rating'] === null || (Number.isFinite(Number(g['rating'])) && Number(g['rating']) >= 0 && Number(g['rating']) <= 100)) &&
+    (g['up_votes'] === null || nonNegative(g['up_votes'])) &&
+    (g['down_votes'] === null || nonNegative(g['down_votes'])) &&
+    (g['updated_at'] === null || (typeof g['updated_at'] === 'string' && Number.isFinite(Date.parse(g['updated_at'])))) &&
+    positiveId(g['max_players']) &&
+    (g['creator_id'] === null || positiveId(g['creator_id'])) &&
+    (g['creator_type'] === null || g['creator_type'] === 'User' || g['creator_type'] === 'Group') &&
+    (g['creator_name'] === null || (typeof g['creator_name'] === 'string' && g['creator_name'].length <= 200));
 }
 
 export const Route = createFileRoute('/api/public/ingest')({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const expected = process.env.INGEST_SECRET;
+        const expected = process.env['INGEST_SECRET'];
         if (!expected) return Response.json({ error: 'Ingestion endpoint is not configured' }, { status: 503 });
         const supplied = request.headers.get('x-ingest-secret') ?? '';
         if (supplied.length !== expected.length ||
@@ -68,13 +68,13 @@ export const Route = createFileRoute('/api/public/ingest')({
 
         const rows = games.map((g: IncomingGame) => ({
           ...g,
-          universe_id: Number(g.universe_id), place_id: Number(g.place_id),
-          playing: Number(g.playing), visits: Number(g.visits), max_players: Number(g.max_players),
-          rating: g.rating === null ? null : Number(g.rating),
-          up_votes: g.up_votes === null ? null : Number(g.up_votes),
-          down_votes: g.down_votes === null ? null : Number(g.down_votes),
-          creator_id: g.creator_id === null ? null : Number(g.creator_id),
-          quality_status: Number(g.playing) > 0 ? 'active' : Number(g.visits) > 1000 ? 'established' : 'unverified',
+          universe_id: Number(g['universe_id']), place_id: Number(g['place_id']),
+          playing: Number(g['playing']), visits: Number(g['visits']), max_players: Number(g['max_players']),
+          rating: g['rating'] === null ? null : Number(g['rating']),
+          up_votes: g['up_votes'] === null ? null : Number(g['up_votes']),
+          down_votes: g['down_votes'] === null ? null : Number(g['down_votes']),
+          creator_id: g['creator_id'] === null ? null : Number(g['creator_id']),
+          quality_status: Number(g['playing']) > 0 ? 'active' : Number(g['visits']) > 1000 ? 'established' : 'unverified',
           last_seen_at: new Date().toISOString(),
           refreshed_at: new Date().toISOString(),
         }));

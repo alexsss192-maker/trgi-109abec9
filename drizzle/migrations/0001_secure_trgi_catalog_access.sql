@@ -1,0 +1,14 @@
+GRANT SELECT ON public.games TO anon, authenticated;
+GRANT ALL ON public.games, public.creators, public.creator_games, public.discovery_queue, public.discovery_cursors, public.player_snapshots, public.crawl_runs TO service_role;
+GRANT USAGE, SELECT ON SEQUENCE public.discovery_queue_queue_id_seq, public.crawl_runs_run_id_seq TO service_role;
+REVOKE ALL ON public.creators, public.creator_games, public.discovery_queue, public.discovery_cursors, public.player_snapshots, public.crawl_runs FROM anon, authenticated;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON public.games FROM anon, authenticated;
+ALTER TABLE public.games ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.creators ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.creator_games ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.discovery_queue ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.discovery_cursors ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.player_snapshots ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.crawl_runs ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Public can read indexed games" ON public.games FOR SELECT TO anon, authenticated USING (quality_status <> 'rejected');
+CREATE INDEX IF NOT EXISTS creator_games_universe_id_idx ON public.creator_games (universe_id);
