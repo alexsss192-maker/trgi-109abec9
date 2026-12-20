@@ -177,3 +177,57 @@ export async function readCatalog(): Promise<Catalog> {
   pending = load();
   try { return await pending; } finally { pending = null; }
 }
+
+
+/**
+ * Rehydrates the IDs from roblox-index.generated.ts without running broad discovery.
+ * The generated index is a static ID list; Roblox's public games endpoint supplies
+ * the display metadata when the live discovery path is unavailable.
+ */
+export async function readCatalogFromStaticIndex(): Promise<Catalog> {
+  const ids = [...new Set(discoveredUniverseIds)].filter(id => Number.isSafeInteger(id) && id > 0);
+  if (!ids.length) {
+    return { games: [], fetchedAt: null, error: 'The generated Roblox index is empty.', stale: true };
+  }
+
+  const games: Game[] = [];
+  for (let offset = 0; offset < ids.length; offset += 50) {
+    const chunk = ids.slice(offset, offset + 50);
+    const response = await fetch(`https://games.roblox.com/v1/games?universeIds=${chunk.join(',')}`, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) throw new Error(`Static-index metadata request returned HTTP ${response.status}`);
+    const payload = await response.json() as { data?: Array<{
+      id: number; rootPlaceId: number; name: string; description?: string;
+      playing?: number; visits?: number; genre?: string; genre_l1?: string;
+      genre_l2?: string; updated?: string; maxPlayers?: number;
+    }> };
+    for (const item of payload.data ?? []) {
+      games.push({
+        id: item.id,
+        placeId: item.rootPlaceId,
+        name: item.name,
+        slug: `${slugify(item.name)}-${item.id}`,
+        description: item.description ?? '',
+        playing: item.playing ?? 0,
+        visits: item.visits ?? 0,
+        genre: item.genre_l1 || item.genre || 'Other',
+        subgenre: item.genre_l2 || '',
+        updated: item.updated ?? '',
+        maxPlayers: item.maxPlayers ?? 1,
+        image: null,
+        rating: null,
+        upVotes: null,
+        downVotes: null,
+      });
+    }
+  }
+
+  return {
+    games,
+    fetchedAt: new Date().toISOString(),
+    error: games.length ? null : 'The generated Roblox index returned no game metadata.',
+    stale: true,
+  };
+}
