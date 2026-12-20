@@ -152,6 +152,21 @@ async function discoverExplore() {
 }
 
 async function enrichGames() {
+  // Requeue existing games by activity tier; preserve every record, including zero-player gems.
+  await sql`
+    INSERT INTO discovery_queue (target_type,target_id,creator_type,source,priority)
+    SELECT 'game',universe_id,NULL,'scheduled-refresh',
+      CASE WHEN playing>=1000 THEN 100 WHEN playing>=100 THEN 50 ELSE 0 END
+    FROM games
+    WHERE refreshed_at < CASE
+      WHEN playing>=1000 THEN NOW()-INTERVAL '15 minutes'
+      WHEN playing>=100 THEN NOW()-INTERVAL '1 hour'
+      ELSE NOW()-INTERVAL '7 days' END
+    ON CONFLICT (target_type,target_id,creator_type,source)
+    DO UPDATE SET completed_at=NULL,available_at=NOW(),attempts=0,last_error=NULL,
+      priority=EXCLUDED.priority
+    WHERE discovery_queue.completed_at IS NOT NULL
+  `;
   const queued = await sql`
     SELECT queue_id,target_id FROM discovery_queue
     WHERE target_type='game' AND completed_at IS NULL AND available_at<=NOW()
@@ -203,6 +218,13 @@ async function enrichGames() {
             quality_status=EXCLUDED.quality_status,refreshed_at=NOW(),last_seen_at=NOW()
         `;
         await enqueueCreators(records.filter(r => r.creator_id && r.creator_type).map(r => ({ id:r.creator_id,type:r.creator_type,name:r.creator_name })));
+        await sql`
+          INSERT INTO creator_games (creator_id,creator_type,universe_id)
+          SELECT x.creator_id,x.creator_type,x.universe_id
+          FROM jsonb_to_recordset(${JSON.stringify(records)}::jsonb) AS x(creator_id bigint,creator_type text,universe_id bigint)
+          WHERE x.creator_id IS NOT NULL AND x.creator_type IS NOT NULL
+          ON CONFLICT DO NOTHING
+        `;
         const snapshots = records.map(r => ({ universe_id:r.universe_id,playing:r.playing,visits:r.visits }));
         await sql`
           INSERT INTO player_snapshots (universe_id,playing,visits)
