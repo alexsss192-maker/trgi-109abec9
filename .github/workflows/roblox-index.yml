@@ -1,6 +1,10 @@
 name: Expand Roblox experience index
 
 on:
+  push:
+    paths:
+      - 'scripts/crawl-roblox.mjs'
+      - '.github/workflows/roblox-index.yml'
   schedule:
     - cron: "17 */6 * * *"
   workflow_dispatch:
