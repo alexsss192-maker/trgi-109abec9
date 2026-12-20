@@ -1,43 +1,32 @@
-name: PostgreSQL Roblox catalog ingestion
+name: TRGI Roblox catalog ingestion
 
 on:
   schedule:
     - cron: "*/15 * * * *"
   workflow_dispatch:
-  push:
-    paths:
-      - 'scripts/ingest-roblox-postgres.mjs'
-      - 'scripts/migrate-database.mjs'
-      - 'database/migrations/**'
-      - '.github/workflows/postgres-index.yml'
 
 permissions:
   contents: read
 
 concurrency:
-  group: trgi-postgres-ingestion
+  group: trgi-roblox-ingestion
   cancel-in-progress: false
 
 jobs:
-  migrate-and-ingest:
+  ingest:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      TRGI_SITE_URL: ${{ secrets.TRGI_SITE_URL }}
+      INGEST_SECRET: ${{ secrets.INGEST_SECRET }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Explain missing database configuration
-        if: env.DATABASE_URL == ''
-        run: echo "::warning::PostgreSQL ingestion is paused. Add DATABASE_URL as a repository Actions secret."
-      - name: Install dependencies
-        if: env.DATABASE_URL != ''
-        run: npm install --no-audit --no-fund
-      - name: Apply database migrations
-        if: env.DATABASE_URL != ''
-        run: node scripts/migrate-database.mjs
-      - name: Discover, enrich, and refresh Roblox experiences
-        if: env.DATABASE_URL != ''
+      - name: Verify ingestion configuration
+        run: |
+          test -n "$TRGI_SITE_URL" || (echo "::error::Add TRGI_SITE_URL as a repository Actions secret." && exit 1)
+          test -n "$INGEST_SECRET" || (echo "::error::Add INGEST_SECRET as a repository Actions secret." && exit 1)
+      - name: Run Roblox discovery and send batches to Lovable Cloud
         run: node scripts/ingest-roblox-postgres.mjs
