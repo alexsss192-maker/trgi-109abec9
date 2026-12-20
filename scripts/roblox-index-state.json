@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "updatedAt": null,
+  "ids": [
+    994732206,
+    245662005,
+    383310974,
+    1000233041,
+    1686885941,
+    2440500124,
+    2619619496,
+    2316994223,
+    111958650,
+    650498636,
+    88070565,
+    6035872082,
+    5361032378,
+    3317771874,
+    3462404408,
+    1537690962,
+    47545,
+    321778215,
+    658757714,
+    212154879,
+    926687383,
+    115797356,
+    2008546478,
+    2239430935,
+    4372279972,
+    442738337,
+    7018190066,
+    4777817887,
+    5293755937,
+    110400634,
+    1526814825,
+    66654135
+  ],
+  "cursors": {
+    "obby": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "roleplay": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "simulator": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "horror": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "tycoon": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "anime": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "rpg": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "racing": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "hangout": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "survival": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "sports": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "adventure": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "pet simulator": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "story": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "fashion": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "building": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "music": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "tower defense": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "battle royale": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "mystery": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "puzzle": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "parkour": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "life simulation": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "restaurant": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "farming": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "zombie": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "superhero": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "car driving": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "escape room": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "strategy": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "open world": {
+      "token": "",
+      "exhaustedAt": null
+    },
+    "shooter": {
+      "token": "",
+      "exhaustedAt": null
+    }
+  }
+}
