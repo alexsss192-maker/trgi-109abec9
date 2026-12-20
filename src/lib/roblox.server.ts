@@ -77,8 +77,8 @@ async function load(): Promise<Catalog> {
   try {
     const universeIds = await discoverUniverseIds();
     const chunks: number[][] = [];
-    for (let i = 0; i < universeIds.length; i += 100) chunks.push(universeIds.slice(i, i + 100));
-    const results = await Promise.all(chunks.map(async ids => {
+    for (let i = 0; i < universeIds.length; i += 50) chunks.push(universeIds.slice(i, i + 50));
+    const settled = await Promise.allSettled(chunks.map(async ids => {
       const csv = ids.join(',');
       const [details, images, votes] = await Promise.all([
         request(`https://games.roblox.com/v1/games?universeIds=${csv}`),
@@ -103,6 +103,11 @@ async function load(): Promise<Catalog> {
         } satisfies Game;
       });
     }));
+    const results = settled.filter((result): result is PromiseFulfilledResult<Game[]> => result.status === 'fulfilled').map(result => result.value);
+    if (!results.length) {
+      const failed = settled.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+      throw failed?.reason ?? new Error('Roblox did not return any game batches');
+    }
     const games = results.flat().filter((game, index, all) => all.findIndex(other => other.id === game.id) === index);
     if (!games.length) throw new Error('Roblox returned no experience details');
     cache = { games, fetchedAt: new Date().toISOString(), error: null, stale: false };
