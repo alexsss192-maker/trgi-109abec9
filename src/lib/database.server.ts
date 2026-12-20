@@ -10,14 +10,15 @@ type DbGame = {
 
 export async function readCatalogFromDatabase(databaseUrl: string): Promise<Catalog> {
   const sql = neon(databaseUrl);
-  const [rows, countRows] = await Promise.all([sql`
+  const [rawRows, countRows] = await Promise.all([sql`
     SELECT universe_id, place_id, name, slug, description, playing, visits, genre, subgenre,
            image, rating, up_votes, down_votes, updated_at, max_players
     FROM games
     WHERE quality_status <> 'rejected'
     ORDER BY playing DESC, visits DESC
     LIMIT 50000
-  ` as Promise<DbGame[]>, sql`SELECT COUNT(*)::int AS total FROM games WHERE quality_status <> 'rejected'`]);
+  `, sql`SELECT COUNT(*)::int AS total FROM games WHERE quality_status <> 'rejected'`]);
+  const rows = rawRows as DbGame[];
   const totalCount = Number((countRows as {total:number}[])[0]?.total ?? rows.length);
 
   const games: Game[] = rows.map(row => ({

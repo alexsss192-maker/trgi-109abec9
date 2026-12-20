@@ -74,7 +74,7 @@ function collectSortIds(value: unknown, ids: Set<string>) {
     return;
   }
   const record = value as Record<string, unknown>;
-  if (typeof record.sortId === 'string' && record.sortId.length < 100) ids.add(record.sortId);
+  if (typeof record['sortId'] === 'string' && record['sortId'].length < 100) ids.add(record['sortId']);
   for (const child of Object.values(record)) if (child && typeof child === 'object') collectSortIds(child, ids);
 }
 
