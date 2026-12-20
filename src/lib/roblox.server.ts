@@ -12,7 +12,7 @@ async function request(url: string) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const response = await fetch(url, {
-        headers: { 'Accept': 'application/json', 'User-Agent': 'TRGI Roblox Game Index' },
+        headers: { 'Accept': 'application/json' },
         signal: AbortSignal.timeout(15000),
       });
       if (response.ok) return await response.json();
