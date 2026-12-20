@@ -2,7 +2,7 @@ name: PostgreSQL Roblox catalog ingestion
 
 on:
   schedule:
-    - cron: "23 */2 * * *"
+    - cron: "*/15 * * * *"
   workflow_dispatch:
   push:
     paths:
@@ -30,9 +30,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Explain missing database configuration
+        if: env.DATABASE_URL == ''
+        run: echo "::warning::PostgreSQL ingestion is paused. Add DATABASE_URL as a repository Actions secret."
       - name: Install dependencies
+        if: env.DATABASE_URL != ''
         run: npm install --no-audit --no-fund
       - name: Apply database migrations
+        if: env.DATABASE_URL != ''
         run: node scripts/migrate-database.mjs
       - name: Discover, enrich, and refresh Roblox experiences
+        if: env.DATABASE_URL != ''
         run: node scripts/ingest-roblox-postgres.mjs
