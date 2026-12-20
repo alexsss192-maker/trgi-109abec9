@@ -7,8 +7,18 @@ const defaultSortIds = ['top-playing-now','top-trending','up-and-coming','top-re
 // Keyword discovery broadens the catalog beyond Roblox's featured chart shelves.
 // Roblox's public search is query-driven, so these sweeps are a sampled index,
 // not a claim that every experience on the platform has been enumerated.
-const discoveryQueries = ['obby','roleplay','simulator','horror','tycoon','anime','rpg','racing','hangout','survival','sports','adventure','pet simulator','story','fashion','building','music','obby games'];
-const sessionId = 'trgi-public-discovery';
+const discoveryQueries = [
+  'obby','roleplay','simulator','horror','tycoon','anime','rpg','racing','hangout',
+  'survival','sports','adventure','pet simulator','story','fashion','building','music',
+  'tower defense','battle royale','mystery','puzzle','parkour','life simulation',
+  'restaurant','farming','school roleplay','zombie','superhero','obby multiplayer',
+  'car driving','escape room','strategy','boss fight','open world','shooter',
+  'collecting','dress up','competition','social hangout','hide and seek',
+  'building tycoon','survival horror','adventure story','vehicle simulator',
+  'pet roleplay','fashion show','city roleplay','military roleplay','sports simulator',
+  'racing simulator','anime fighting','anime adventure','escape obby',
+];
+const sessionId = crypto.randomUUID();
 let cache: Catalog | null = null;
 let pending: Promise<Catalog> | null = null;
 
@@ -73,11 +83,25 @@ async function discoverUniverseIds() {
     }
   })();
   const searchTask = (async () => {
-    const results = await Promise.allSettled(discoveryQueries.map(query =>
-      request(`https://apis.roblox.com/search-api/omni-search?searchQuery=${encodeURIComponent(query)}&pageToken=&sessionId=${sessionId}&pageType=all`)
-    ));
-    for (const result of results) {
-      if (result.status === 'fulfilled') collectIds(result.value, ids);
+    // Roblox search returns a nextPageToken. Walk several pages per topic,
+    // merging IDs as we go, with bounded concurrency to avoid rate limiting.
+    for (let offset = 0; offset < discoveryQueries.length; offset += 4) {
+      const batch = discoveryQueries.slice(offset, offset + 4);
+      await Promise.allSettled(batch.map(async query => {
+        let pageToken = '';
+        const seenTokens = new Set<string>();
+        for (let page = 0; page < 5; page++) {
+          const url = `https://apis.roblox.com/search-api/omni-search?searchQuery=${encodeURIComponent(query)}&pageToken=${encodeURIComponent(pageToken)}&sessionId=${sessionId}&pageType=all`;
+          const data = await request(url);
+          collectIds(data, ids);
+          const nextToken = data && typeof data === 'object' && typeof (data as { nextPageToken?: unknown }).nextPageToken === 'string'
+            ? (data as { nextPageToken: string }).nextPageToken
+            : '';
+          if (!nextToken || seenTokens.has(nextToken)) break;
+          seenTokens.add(nextToken);
+          pageToken = nextToken;
+        }
+      }));
     }
   })();
   const [sortsResult, searchResult] = await Promise.allSettled([sortsTask, searchTask]);
