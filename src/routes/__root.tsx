@@ -10,7 +10,7 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
 
-import appCss from "../styles.css?url";
+import appCss from "../styles.css?inline";
 import { Header, Footer } from "../components/site-shell";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 
@@ -93,11 +93,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       
     ],
     links: [
-      {
-        rel: "stylesheet",
-        href: appCss,
-      },
-      { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+            { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
       {rel:"preconnect",href:"https://fonts.googleapis.com"},
       {rel:"preconnect",href:"https://fonts.gstatic.com",crossOrigin:"anonymous"},
       {rel:"stylesheet",href:"https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Outfit:wght@400;500;600;650;700;750;800&display=swap"},
@@ -114,6 +110,7 @@ function RootShell({ children }: { children: ReactNode }) {
     <html lang="en">
       <head>
         <HeadContent />
+        <style>{appCss}</style>
       </head>
       <body>
         {children}
