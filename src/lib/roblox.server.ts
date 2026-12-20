@@ -4,6 +4,10 @@ import { slugify, type Catalog, type Game } from './catalog';
 // are only a resilience fallback; they are not the catalog.
 const seedUniverseIds = [994732206,245662005,383310974,1000233041,1686885941,2440500124,2619619496,2316994223,111958650,650498636,88070565,6035872082,5361032378,3317771874,3462404408,1537690962,47545,321778215,658757714,212154879,926687383,115797356,2008546478,2239430935,4372279972,442738337,7018190066,4777817887,5293755937,110400634,1526814825,66654135];
 const defaultSortIds = ['top-playing-now','top-trending','up-and-coming','top-revisited','fun-with-friends'];
+// Keyword discovery broadens the catalog beyond Roblox's featured chart shelves.
+// Roblox's public search is query-driven, so these sweeps are a sampled index,
+// not a claim that every experience on the platform has been enumerated.
+const discoveryQueries = ['obby','roleplay','simulator','horror','tycoon','anime','rpg','racing','hangout','survival','sports','adventure','pet simulator','story','fashion','building','music','obby games'];
 const sessionId = 'trgi-public-discovery';
 let cache: Catalog | null = null;
 let pending: Promise<Catalog> | null = null;
@@ -56,20 +60,29 @@ function collectSortIds(value: unknown, ids: Set<string>) {
 
 async function discoverUniverseIds() {
   const ids = new Set<number>(seedUniverseIds);
-  try {
+  const sortsTask = (async () => {
     const sorts = await request(`https://apis.roblox.com/explore-api/v1/get-sorts?sessionId=${sessionId}&device=computer&country=all`);
     const sortIds = new Set<string>(defaultSortIds);
     collectSortIds(sorts, sortIds);
-    const selectedSorts = [...sortIds].slice(0, 12);
+    const selectedSorts = [...sortIds].slice(0, 20);
     const contents = await Promise.allSettled(selectedSorts.map(sortId =>
       request(`https://apis.roblox.com/explore-api/v1/get-sort-content?sessionId=${sessionId}&sortId=${encodeURIComponent(sortId)}&device=computer&country=all`)
     ));
     for (const result of contents) {
       if (result.status === 'fulfilled') collectIds(result.value, ids);
     }
-  } catch (error) {
-    console.error('Roblox Discover feed unavailable; using cached/seed data', error);
-  }
+  })();
+  const searchTask = (async () => {
+    const results = await Promise.allSettled(discoveryQueries.map(query =>
+      request(`https://apis.roblox.com/search-api/omni-search?searchQuery=${encodeURIComponent(query)}&pageToken=&sessionId=${sessionId}&pageType=all`)
+    ));
+    for (const result of results) {
+      if (result.status === 'fulfilled') collectIds(result.value, ids);
+    }
+  })();
+  const [sortsResult, searchResult] = await Promise.allSettled([sortsTask, searchTask]);
+  if (sortsResult.status === 'rejected') console.error('Roblox Discover feed unavailable', sortsResult.reason);
+  if (searchResult.status === 'rejected') console.error('Roblox keyword discovery unavailable', searchResult.reason);
   return [...ids];
 }
 
