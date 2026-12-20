@@ -10,7 +10,6 @@ const discoveryQueries = [
   'puzzle','parkour','life simulation','restaurant','farming','zombie',
   'superhero','car driving','escape room','strategy','open world',
 ];
-const sessionId = crypto.randomUUID();
 let cache: Catalog | null = null;
 let pending: Promise<Catalog> | null = null;
 
@@ -79,6 +78,7 @@ function collectSortIds(value: unknown, ids: Set<string>) {
 }
 
 async function discoverUniverseIds(): Promise<number[]> {
+  const sessionId = crypto.randomUUID();
   const ids = new Set<number>([...seedUniverseIds, ...discoveredUniverseIds]);
 
   // Roblox's Explore feed is useful, but it must never be able to starve search.
