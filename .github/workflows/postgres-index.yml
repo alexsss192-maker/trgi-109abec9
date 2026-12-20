@@ -15,7 +15,7 @@ concurrency:
 jobs:
   ingest:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       TRGI_SITE_URL: ${{ secrets.TRGI_SITE_URL }}
       INGEST_SECRET: ${{ secrets.INGEST_SECRET }}
@@ -24,9 +24,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Restore crawler discovery cursors
+        uses: actions/cache/restore@v4
+        with:
+          path: scripts/roblox-ingest-state.json
+          key: trgi-ingest-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            trgi-ingest-state-
       - name: Verify ingestion configuration
         run: |
           test -n "$TRGI_SITE_URL" || (echo "::error::Add TRGI_SITE_URL as a repository Actions secret." && exit 1)
           test -n "$INGEST_SECRET" || (echo "::error::Add INGEST_SECRET as a repository Actions secret." && exit 1)
+          case "$TRGI_SITE_URL" in https://*) ;; *) echo "::error::TRGI_SITE_URL must be the public HTTPS Lovable domain."; exit 1 ;; esac
       - name: Run Roblox discovery and send batches to Lovable Cloud
         run: node scripts/ingest-roblox-postgres.mjs
+      - name: Save crawler discovery cursors
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: scripts/roblox-ingest-state.json
+          key: trgi-ingest-state-${{ github.run_id }}-${{ github.run_attempt }}
