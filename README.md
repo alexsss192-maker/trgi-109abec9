@@ -53,3 +53,16 @@ The site reads up to 50,000 catalog records for its current client-side browse e
 ### Required configuration
 
 See `.env.example`. The database is not provisioned automatically by a GitHub commit; a database account and its private connection string must be configured in both hosting and GitHub Actions before ingestion can run.
+
+## Secure Roblox ingestion through Lovable Cloud
+
+The scheduled crawler does **not** connect to PostgreSQL or require a service-role key. It discovers Roblox experiences in GitHub Actions and sends batches of up to 100 records to the authenticated TanStack Start endpoint at `/api/public/ingest`. The endpoint writes through the server-only Lovable Supabase client.
+
+Configure these values:
+
+- Lovable Cloud server environment: `INGEST_SECRET` (a long random secret).
+- GitHub Actions repository secrets: `INGEST_SECRET` (the exact same value) and `TRGI_SITE_URL` (the deployed site's origin, e.g. `https://your-domain.com`).
+
+Do not expose `INGEST_SECRET` through a `VITE_` variable or commit it to source control. The workflow runs every 15 minutes and can also be started manually.
+
+The database schema is in `supabase/migrations/20261220183000_trgi_catalog.sql`. Confirm that the migration has been applied in Lovable Cloud before relying on database reads. The website falls back from Supabase to live Roblox discovery and finally to the locally bundled seed IDs if both are unavailable.
