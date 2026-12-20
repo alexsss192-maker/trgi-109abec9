@@ -30,7 +30,7 @@ function distance(a: string, b: string) {
 }
 export function filterGames(games: Game[], f: Filters = {}) {
  const q=(f.q??'').toLowerCase().trim();
- let result=games.filter(g=> (!f.genre||category(g)===f.genre) && (!f.players||g.playing>=Number(f.players)) && (!f.rating||(g.rating!==null&&g.rating>=Number(f.rating))));
+ let result=games.filter(g=> g.playing>0 && (!f.genre||category(g)===f.genre) && (!f.players||g.playing>=Number(f.players)) && (!f.rating||(g.rating!==null&&g.rating>=Number(f.rating))));
  if(q) {
  const similar=q.match(/(?:similar to|like)\s+(.+)/)?.[1];
  if(similar) { const target=games.find(g=>g.name.toLowerCase().includes(similar)); result=target?result.filter(g=>g.id!==target.id&&category(g)===category(target)):[]; }
