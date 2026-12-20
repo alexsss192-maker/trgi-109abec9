@@ -1,19 +1,8 @@
 import { slugify, type Catalog, type Game } from './catalog';
+import { discoveredUniverseIds } from './roblox-index.generated';
 
-// Roblox's current Discover charts are the live discovery source. The seed IDs
-// are only a resilience fallback; they are not the catalog.
-const seedUniverseIds = [994732206,245662005,383310974,1000233041,1686885941,2440500124,2619619496,2316994223,111958650,650498636,88070565,6035872082,5361032378,3317771874,3462404408,1537690962,47545,321778215,658757714,212154879,926687383,115797356,2008546478,2239430935,4372279972,442738337,7018190066,4777817887,5293755937,110400634,1526814825,66654135];
+// The generated ID set is persisted and expanded by the scheduled GitHub Actions crawler.
 const defaultSortIds = ['top-playing-now','top-trending','up-and-coming','top-revisited','fun-with-friends'];
-// Keyword discovery broadens the catalog beyond Roblox's featured chart shelves.
-// Roblox's public search is query-driven, so these sweeps are a sampled index,
-// not a claim that every experience on the platform has been enumerated.
-const discoveryQueries = [
-  'obby','roleplay','simulator','horror','tycoon','anime','rpg','racing',
-  'hangout','survival','sports','adventure','pet simulator','story',
-  'fashion','building','music','tower defense','battle royale','mystery',
-  'puzzle','parkour','life simulation','restaurant','farming','zombie',
-  'superhero','car driving','escape room','strategy','open world','shooter',
-];
 const sessionId = crypto.randomUUID();
 let cache: Catalog | null = null;
 let pending: Promise<Catalog> | null = null;
@@ -65,7 +54,7 @@ function collectSortIds(value: unknown, ids: Set<string>) {
 }
 
 async function discoverUniverseIds() {
-  const ids = new Set<number>(seedUniverseIds);
+  const ids = new Set<number>(discoveredUniverseIds);
   const sortsTask = (async () => {
     const sorts = await request(`https://apis.roblox.com/explore-api/v1/get-sorts?sessionId=${sessionId}&device=computer&country=all`);
     const sortIds = new Set<string>(defaultSortIds);
@@ -78,31 +67,8 @@ async function discoverUniverseIds() {
       if (result.status === 'fulfilled') collectIds(result.value, ids);
     }
   })();
-  const searchTask = (async () => {
-    // Roblox search returns a nextPageToken. Walk several pages per topic,
-    // merging IDs as we go, with bounded concurrency to avoid rate limiting.
-    for (let offset = 0; offset < discoveryQueries.length; offset += 6) {
-      const batch = discoveryQueries.slice(offset, offset + 6);
-      await Promise.allSettled(batch.map(async query => {
-        let pageToken = '';
-        const seenTokens = new Set<string>();
-        for (let page = 0; page < 3; page++) {
-          const url = `https://apis.roblox.com/search-api/omni-search?searchQuery=${encodeURIComponent(query)}&pageToken=${encodeURIComponent(pageToken)}&sessionId=${sessionId}&pageType=all`;
-          const data = await request(url);
-          collectIds(data, ids);
-          const nextToken = data && typeof data === 'object' && typeof (data as { nextPageToken?: unknown }).nextPageToken === 'string'
-            ? (data as { nextPageToken: string }).nextPageToken
-            : '';
-          if (!nextToken || seenTokens.has(nextToken)) break;
-          seenTokens.add(nextToken);
-          pageToken = nextToken;
-        }
-      }));
-    }
-  })();
-  const [sortsResult, searchResult] = await Promise.allSettled([sortsTask, searchTask]);
-  if (sortsResult.status === 'rejected') console.error('Roblox Discover feed unavailable', sortsResult.reason);
-  if (searchResult.status === 'rejected') console.error('Roblox keyword discovery unavailable', searchResult.reason);
+  const sortsResult = await Promise.allSettled([sortsTask]);
+  if (sortsResult[0]?.status === 'rejected') console.error('Roblox Discover feed unavailable', sortsResult[0].reason);
   return [...ids];
 }
 
