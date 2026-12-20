@@ -61,26 +61,28 @@ export const Route = createFileRoute('/api/public/ingest')({
         catch { return Response.json({ error: 'Request body must be valid JSON' }, { status: 400 }); }
 
         const games = Array.isArray(body) ? body : (body && typeof body === 'object' ? (body as { games?: unknown }).games : null);
-        if (!Array.isArray(games) || games.length < 1 || games.length > 100) {
-          return Response.json({ error: 'Send between 1 and 100 games per batch' }, { status: 400 });
+        if (!Array.isArray(games) || games.length < 1 || games.length > 200) {
+          return Response.json({ error: 'Send between 1 and 200 games per batch' }, { status: 400 });
         }
         if (!games.every(validGame)) return Response.json({ error: 'One or more game records are invalid' }, { status: 422 });
 
+        const now = new Date().toISOString();
         const rows = games.map((g: IncomingGame) => ({
           ...g,
-          universe_id: Number(g['universe_id']), place_id: Number(g['place_id']),
-          playing: Number(g['playing']), visits: Number(g['visits']), max_players: Number(g['max_players']),
-          rating: g['rating'] === null ? null : Number(g['rating']),
-          up_votes: g['up_votes'] === null ? null : Number(g['up_votes']),
-          down_votes: g['down_votes'] === null ? null : Number(g['down_votes']),
-          creator_id: g['creator_id'] === null ? null : Number(g['creator_id']),
-          quality_status: Number(g['playing']) > 0 ? 'active' : Number(g['visits']) > 1000 ? 'established' : 'unverified',
-          last_seen_at: new Date().toISOString(),
-          refreshed_at: new Date().toISOString(),
+          universe_id: Number(g.universe_id), place_id: Number(g.place_id),
+          playing: Number(g.playing), visits: Number(g.visits), max_players: Number(g.max_players),
+          rating: g.rating === null ? null : Number(g.rating),
+          up_votes: g.up_votes === null ? null : Number(g.up_votes),
+          down_votes: g.down_votes === null ? null : Number(g.down_votes),
+          creator_id: g.creator_id === null ? null : Number(g.creator_id),
+          quality_status: Number(g.playing) > 0 ? 'active' : Number(g.visits) > 1000 ? 'established' : 'unverified',
+          last_seen_at: now,
+          refreshed_at: now,
         }));
 
         try {
           const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+          // PostgREST upsert uses the unique universe_id constraint for one bulk conflict-aware write.
           const { error } = await supabaseAdmin.from('games').upsert(rows, { onConflict: 'universe_id' });
           if (error) {
             console.error('[TRGI ingest] Supabase upsert failed:', error.message);
