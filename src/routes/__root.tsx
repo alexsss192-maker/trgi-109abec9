@@ -85,6 +85,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { title: "TRGI — The Roblox Game Index" },
       { name: "description", content: "Discover your next favorite Roblox game with real player counts and official ratings." },
       { name: "author", content: "TRGI" },
+      { name: "google-site-verification", content: "DjIDcWZdDLokhF0Hmk6ulYCLy7NSFlKt1YxhFxEFGfM" },
       { property: "og:title", content: "TRGI — The Roblox Game Index" },
       { property: "og:description", content: "Discover your next favorite Roblox game with real player counts and official ratings." },
       { property: "og:type", content: "website" },
