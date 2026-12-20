@@ -1,0 +1,38 @@
+name: PostgreSQL Roblox catalog ingestion
+
+on:
+  schedule:
+    - cron: "23 */2 * * *"
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/ingest-roblox-postgres.mjs'
+      - 'scripts/migrate-database.mjs'
+      - 'database/migrations/**'
+      - '.github/workflows/postgres-index.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trgi-postgres-ingestion
+  cancel-in-progress: false
+
+jobs:
+  migrate-and-ingest:
+    if: ${{ secrets.DATABASE_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Apply database migrations
+        run: node scripts/migrate-database.mjs
+      - name: Discover, enrich, and refresh Roblox experiences
+        run: node scripts/ingest-roblox-postgres.mjs
