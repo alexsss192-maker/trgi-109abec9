@@ -1,0 +1,9 @@
+import { createFileRoute, Link, notFound } from '@tanstack/react-router';
+import { useSuspenseQuery } from '@tanstack/react-query';
+import { ArrowLeft, Compass } from 'lucide-react';
+import { catalogQuery } from '@/lib/catalog-query';
+import { collectionGames, collections, metadata } from '@/lib/catalog';
+import { GameCard } from '@/components/game-card';
+import { CatalogPending, DataStatus, EmptyState, RouteError } from '@/components/catalog-state';
+export const Route=createFileRoute('/collection/$slug')({loader:async({context,params})=>{const collection=collections.find(c=>c.slug===params.slug);if(!collection)throw notFound();await context.queryClient.ensureQueryData(catalogQuery);return collection;},head:({loaderData:c})=>({meta:c?metadata(`${c.name} | TRGI`,c.description):[...metadata('Collection not found | TRGI','Explore Roblox game collections.'),{name:'robots',content:'noindex'}]}),component:Collection,pendingComponent:CatalogPending,errorComponent:RouteError,notFoundComponent:()=> <main className="container empty-state"><h1>Collection not found</h1><Link to="/">Back home</Link></main>});
+function Collection(){const {slug}=Route.useParams();const c=collections.find(c=>c.slug===slug);const {data}=useSuspenseQuery(catalogQuery);if(!c)return null;const games=collectionGames(data.games,slug);return <main className="container collection-page"><Link to="/" className="back-link"><ArrowLeft size={16}/>Back to discovery</Link><div className="collection-banner"><Compass size={34}/><span className="eyebrow">THE TRGI COLLECTIONS</span><h1>{c.name}</h1><p>{c.description}</p></div><DataStatus catalog={data}/><div className="results-heading"><span>{games.length} verified experiences</span><span className="muted">Selected using Roblox metadata</span></div>{games.length?<div className="game-grid">{games.map(g=><GameCard key={g.id} game={g}/>)}</div>:<EmptyState/>}</main>;}
