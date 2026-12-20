@@ -1,159 +1,118 @@
-const SITE_URL = (process.env.TRGI_SITE_URL || process.env.SITE_URL || '').replace(/\/$/, '');
-const INGEST_SECRET = process.env.INGEST_SECRET;
-if (!SITE_URL) throw new Error('TRGI_SITE_URL is required (for example, https://your-trgi-domain.com).');
-if (!INGEST_SECRET) throw new Error('INGEST_SECRET is required as a GitHub Actions secret.');
+import { readFile, writeFile } from 'node:fs/promises';
 
-const topics = [
-  'obby','roleplay','simulator','horror','tycoon','anime','rpg','racing','hangout','survival',
-  'sports','adventure','pet simulator','story','fashion','building','music','tower defense',
-  'mystery','puzzle','parkour','life simulation','restaurant','farming','zombie','car driving',
-  'escape room','strategy','open world','school roleplay','family roleplay','clicker simulator',
-  'anime fighting','anime adventure','survival horror','business tycoon','theme park tycoon',
-  'sandbox','football','basketball','soccer','train simulator','flight simulator','cooking',
-  'multiplayer','quest','collecting simulator','mining simulator','social hangout','dress up'
-];
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-const session = () => crypto.randomUUID();
-let apiFailures = 0;
-
-async function getJson(url) {
-  let lastError;
-  for (let attempt = 0; attempt < 5; attempt++) {
-    try {
-      const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
-      if (response.ok) return await response.json();
-      if (response.status !== 429 && response.status < 500) throw new Error(`Roblox HTTP ${response.status}`);
-      const retryAfter = Number(response.headers.get('retry-after'));
-      await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 20000) : Math.min(1000 * 2 ** attempt, 15000));
-      lastError = new Error(`Roblox HTTP ${response.status}`);
-    } catch (error) {
-      lastError = error;
-      if (attempt < 4) await sleep(Math.min(700 * 2 ** attempt, 10000));
-    }
+const SITE=(process.env.TRGI_SITE_URL||process.env.SITE_URL||'').replace(/\/$/,'');
+const SECRET=process.env.INGEST_SECRET;
+if(!SITE||!SECRET) throw new Error('Set TRGI_SITE_URL and INGEST_SECRET.');
+const CONCURRENCY=Math.max(1,Math.min(6,Number(process.env.TRGI_CONCURRENCY||4)));
+const MAX_IDS=Math.max(1000,Number(process.env.TRGI_MAX_IDS||30000));
+const MAX_PAGES=Math.max(1,Number(process.env.TRGI_PAGES_PER_QUERY||8));
+const BATCH=Math.max(50,Math.min(200,Number(process.env.TRGI_BATCH_SIZE||150)));
+const STATE=new URL('./roblox-ingest-state.json',import.meta.url);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const phrases='top games,popular games,trending games,new games,most played,obby,roleplay,simulator,simulation,horror,tycoon,anime,rpg,racing,hangout,survival,sports,adventure,pets,story,fashion,building,music,tower defense,mystery,puzzle,parkour,life,restaurant,farming,zombie,superhero,driving,escape,strategy,open world,school roleplay,family roleplay,clicker,fighting,battlegrounds,islands,combat,shooter,fps,pvp,pve,social,multiplayer,co op,casual,competitive,battle royale,platformer,survival crafting,mining,fishing,cooking,trains,flight,planes,boats,cars,motorcycles,football,soccer,basketball,baseball,hockey,volleyball,golf,tennis,wrestling,boxing,skating,dance,rhythm,drawing,painting,design,makeover,dress up,runway,city builder,space,galaxy,aliens,fantasy,magic,dragons,monsters,vampires,ghosts,backrooms,maze,detective,investigation,crime,heist,stealth,quest,dungeon,raid,boss,incremental,idle,merge,collection,animals,horses,cats,dogs,farming simulator,garden, aquarium,zoo,wildlife,theme park,rollercoaster,waterpark,sandbox,creative,house builder,interior design,medieval,kingdom,castle,war strategy,ww2,military,naval,aircraft,drift,street racing,formula racing,rally,kart,motocross,mechanic,dealership,gas station,delivery,retail,supermarket,business,hotel,resort,cafe,bakery,pizza,sushi,airport,airline,pilot,astronaut,planet exploration,school simulator,police roleplay,firefighter roleplay,hospital roleplay,prison roleplay,city roleplay,anime fighting,pet simulator,car driving,train simulator,flight simulator,restaurant tycoon,theme park tycoon'.split(',').map(s=>s.trim()).filter(Boolean);
+const topics=[...new Set([...phrases,...phrases.filter(s=>s.length>4).map(s=>s.slice(0,3))])].slice(0,Number(process.env.TRGI_MAX_SEARCH_QUERIES||1200));
+const state=await readFile(STATE,'utf8').then(JSON.parse).catch(()=>({ids:[],cursors:{},groups:[],users:[]}));
+const ids=new Set((state.ids||[]).map(Number).filter(n=>Number.isSafeInteger(n)&&n>0));
+const groups=new Set((state.groups||[]).map(Number));
+const users=new Set((state.users||[]).map(Number));
+for(const n of (process.env.TRGI_GROUP_IDS||'').split(',').map(Number))if(Number.isSafeInteger(n)&&n>0)groups.add(n);
+for(const n of (process.env.TRGI_USER_IDS||'').split(',').map(Number))if(Number.isSafeInteger(n)&&n>0)users.add(n);
+let failures=0;
+async function get(url){
+ let last;
+ for(let a=0;a<5;a++){
+  try{
+   const r=await fetch(url,{headers:{accept:'application/json'},signal:AbortSignal.timeout(20000)});
+   if(r.ok)return await r.json();
+   if(r.status!==429&&r.status<500)throw new Error('Roblox HTTP '+r.status);
+   const retry=Number(r.headers.get('retry-after'));await sleep(retry>0?Math.min(retry*1000,15000):Math.min(800*2**a,10000));
+   last=new Error('Roblox HTTP '+r.status);
+  }catch(e){last=e;if(a<4)await sleep(Math.min(500*2**a,8000));}
+ }
+ throw last||new Error('Roblox request failed');
+}
+function collect(v){
+ if(!v||typeof v!=='object')return;
+ if(Array.isArray(v)){v.forEach(collect);return;}
+ for(const k of ['universeId','universeID','universe_id']){const n=Number(v[k]);if(Number.isSafeInteger(n)&&n>0)ids.add(n);}
+ if(v.rootPlaceId&&Number.isSafeInteger(Number(v.id))&&Number(v.id)>0)ids.add(Number(v.id));
+ const c=v.creator;if(c&&typeof c==='object'){const n=Number(c.id);if(n>0)(/group/i.test(String(c.type))?groups:users).add(n);}
+ Object.values(v).forEach(x=>{if(x&&typeof x==='object')collect(x);});
+}
+function sortIds(v,out=new Set()){
+ if(!v||typeof v!=='object')return out;
+ if(Array.isArray(v)){v.forEach(x=>sortIds(x,out));return out;}
+ if(typeof v.sortId==='string')out.add(v.sortId);
+ Object.values(v).forEach(x=>{if(x&&typeof x==='object')sortIds(x,out);});return out;
+}
+async function parallel(list,limit,fn){
+ let i=0;await Promise.all(Array.from({length:Math.min(limit,list.length)},async()=>{while(i<list.length){const x=list[i++];try{await fn(x);}catch(e){failures++;console.warn(String(e).slice(0,180));}}}));
+}
+async function explore(){
+ const sid=crypto.randomUUID();const data=await get('https://apis.roblox.com/explore-api/v1/get-sorts?sessionId='+sid+'&device=computer&country=all');
+ const sorts=[...sortIds(data)];for(const s of ['top-playing-now','top-trending','up-and-coming','top-revisited','fun-with-friends'])if(!sorts.includes(s))sorts.push(s);
+ await parallel(sorts,2,async sort=>{
+  let token='';const seen=new Set();
+  for(let p=0;p<20&&ids.size<MAX_IDS;p++){
+   const u=new URL('https://apis.roblox.com/explore-api/v1/get-sort-content');u.searchParams.set('sessionId',sid);u.searchParams.set('sortId',sort);u.searchParams.set('device','computer');u.searchParams.set('country','all');if(token)u.searchParams.set('pageToken',token);
+   const d=await get(u);collect(d);const next=d.nextPageToken||d.nextPageCursor||'';if(typeof next!=='string'||!next||seen.has(next))break;seen.add(next);token=next;await sleep(150);
   }
-  throw lastError ?? new Error('Roblox API request failed');
+ });
 }
-
-function extract(value, ids = new Set()) {
-  if (!value || typeof value !== 'object') return ids;
-  if (Array.isArray(value)) { for (const item of value) extract(item, ids); return ids; }
-  const obj = value;
-  const id = Number(obj.universeId ?? obj.universeID ?? obj.universe_id);
-  if (Number.isSafeInteger(id) && id > 0) ids.add(id);
-  for (const child of Object.values(obj)) if (child && typeof child === 'object') extract(child, ids);
-  return ids;
-}
-
-async function discover() {
-  const ids = new Set([994732206,245662005,383310974,1000233041,1686885941,2440500124,2619619496,2316994223,111958650,650498636,88070565,6035872082,5361032378,3317771874,3462404408,1537690962,47545,321778215,658757714,212154879,926687383,115797356,2008546478,2239430935,4372279972,442738337,7018190066,4777817887,5293755937,110400634,1526814825,66654135]);
-  const sid = session();
-  try {
-    const sorts = await getJson(`https://apis.roblox.com/explore-api/v1/get-sorts?sessionId=${sid}&device=computer&country=all`);
-    const sortIds = new Set(['top-playing-now','top-trending','up-and-coming','top-revisited','fun-with-friends']);
-    const walk = value => {
-      if (!value || typeof value !== 'object') return;
-      if (Array.isArray(value)) return value.forEach(walk);
-      if (typeof value.sortId === 'string') sortIds.add(value.sortId);
-      Object.values(value).forEach(walk);
-    };
-    walk(sorts);
-    for (const sortId of [...sortIds].slice(0, 8)) {
-      try {
-        const data = await getJson(`https://apis.roblox.com/explore-api/v1/get-sort-content?sessionId=${sid}&sortId=${encodeURIComponent(sortId)}&device=computer&country=all`);
-        extract(data, ids);
-      } catch (error) { apiFailures++; console.warn('Explore sort failed', sortId, String(error)); }
-      await sleep(250);
-    }
-  } catch (error) { apiFailures++; console.warn('Explore discovery unavailable', String(error)); }
-
-  for (const topic of topics) {
-    let token = '';
-    const seen = new Set();
-    for (let page = 0; page < 3; page++) {
-      const url = new URL('https://apis.roblox.com/search-api/omni-search');
-      url.searchParams.set('searchQuery', topic);
-      url.searchParams.set('pageToken', token);
-      url.searchParams.set('sessionId', sid);
-      url.searchParams.set('pageType', 'Game');
-      try {
-        const data = await getJson(url.toString());
-        extract(data, ids);
-        const next = typeof data?.nextPageToken === 'string' ? data.nextPageToken : '';
-        if (!next || seen.has(next)) break;
-        seen.add(next);
-        token = next;
-      } catch (error) { apiFailures++; console.warn('Search failed', topic, String(error)); break; }
-      await sleep(200);
-    }
+async function search(){
+ const sid=crypto.randomUUID();
+ await parallel(topics,CONCURRENCY,async q=>{
+  let token=state.cursors?.[q]?.token||'';const seen=new Set();
+  for(let p=0;p<MAX_PAGES&&ids.size<MAX_IDS;p++){
+   const u=new URL('https://apis.roblox.com/search-api/omni-search');u.searchParams.set('searchQuery',q);u.searchParams.set('pageToken',token);u.searchParams.set('sessionId',sid);u.searchParams.set('pageType','Game');
+   const d=await get(u);collect(d);const next=typeof d.nextPageToken==='string'?d.nextPageToken:'';
+   state.cursors=state.cursors||{};state.cursors[q]={token:next,updatedAt:new Date().toISOString()};
+   if(!next||seen.has(next)){state.cursors[q].token='';break;}seen.add(next);token=next;await sleep(100);
   }
-  return [...ids];
+ });
 }
-
-async function enrich(ids) {
-  const all = [];
-  for (let i = 0; i < ids.length; i += 50) {
-    const batch = ids.slice(i, i + 50);
-    try {
-      const csv = batch.join(',');
-      const [details, votes, thumbnails] = await Promise.all([
-        getJson(`https://games.roblox.com/v1/games?universeIds=${csv}`),
-        getJson(`https://games.roblox.com/v1/games/votes?universeIds=${csv}`).catch(() => ({ data: [] })),
-        getJson(`https://thumbnails.roblox.com/v1/games/multiget/thumbnails?universeIds=${csv}&countPerUniverse=1&defaults=false&size=768x432&format=Webp&isCircular=false`).catch(() => ({ data: [] }))
-      ]);
-      const voteMap = new Map((votes.data ?? []).map(v => [Number(v.id), v]));
-      const imageMap = new Map((thumbnails.data ?? []).map(t => [Number(t.universeId), t.thumbnails?.find(x => x.state === 'Completed')?.imageUrl ?? null]));
-      for (const game of details.data ?? []) {
-        const vote = voteMap.get(Number(game.id));
-        const total = Number(vote?.upVotes ?? 0) + Number(vote?.downVotes ?? 0);
-        const creator = game.creator ?? {};
-        const creatorId = Number(creator.id ?? game.creatorId ?? 0);
-        all.push({
-          universe_id: Number(game.id), place_id: Number(game.rootPlaceId ?? 0),
-          name: String(game.name ?? 'Untitled experience').slice(0, 200),
-          slug: `${String(game.name ?? 'experience').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,200) || 'experience'}-${game.id}`,
-          description: String(game.description ?? '').slice(0, 10000),
-          playing: Number(game.playing ?? 0), visits: Number(game.visits ?? 0),
-          genre: String(game.genre_l1 ?? game.genre ?? 'Other').slice(0,100),
-          subgenre: String(game.genre_l2 ?? '').slice(0,100),
-          image: imageMap.get(Number(game.id)) ?? null,
-          rating: total ? Number(vote.upVotes) / total * 100 : null,
-          up_votes: vote?.upVotes ?? null, down_votes: vote?.downVotes ?? null,
-          updated_at: game.updated ?? null, max_players: Math.max(1, Number(game.maxPlayers ?? 1)),
-          creator_id: creatorId > 0 ? creatorId : null,
-          creator_type: creatorId > 0 ? (/group/i.test(String(creator.type ?? game.creatorType)) ? 'Group' : 'User') : null,
-          creator_name: creator.name ? String(creator.name).slice(0,200) : null
-        });
-      }
-    } catch (error) { apiFailures++; console.warn('Details batch failed', String(error)); }
-    await sleep(300);
+async function related(){
+ const frontier=[...ids];await parallel(frontier,CONCURRENCY,async id=>{
+  if(ids.size>=MAX_IDS)return;const d=await get('https://games.roblox.com/v1/games/recommendations/game/'+id+'?maxRows=50');collect(d);await sleep(100);
+ });
+}
+async function creatorCrawl(){
+ const jobs=[...[...groups].map(id=>({type:'groups',id})),...[...users].map(id=>({type:'users',id}))];
+ await parallel(jobs,3,async job=>{
+  let cursor='';const seen=new Set();
+  for(let p=0;p<10&&ids.size<MAX_IDS;p++){
+   const u=new URL('https://games.roblox.com/v2/'+job.type+'/'+job.id+'/games');u.searchParams.set('accessFilter','Public');u.searchParams.set('limit',job.type==='groups'?'100':'50');u.searchParams.set('sortOrder','Desc');if(cursor)u.searchParams.set('cursor',cursor);
+   const d=await get(u);collect(d);const next=d.nextPageCursor||'';if(!next||seen.has(next))break;seen.add(next);cursor=next;await sleep(120);
   }
-  return all;
+ });
 }
-
-async function sendBatch(games) {
-  const response = await fetch(`${SITE_URL}/api/public/ingest`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-ingest-secret': INGEST_SECRET },
-    body: JSON.stringify({ games }),
-    signal: AbortSignal.timeout(30000)
-  });
-  if (!response.ok) {
-    const message = (await response.text()).slice(0, 1000);
-    throw new Error(`TRGI ingest endpoint returned HTTP ${response.status}: ${message}`);
+async function enrich(list){
+ const out=[];
+ for(let i=0;i<list.length;i+=50){
+  const batch=list.slice(i,i+50),csv=batch.join(',');
+  const [d,v,t]=await Promise.all([
+   get('https://games.roblox.com/v1/games?universeIds='+csv),
+   get('https://games.roblox.com/v1/games/votes?universeIds='+csv).catch(()=>({data:[]})),
+   get('https://thumbnails.roblox.com/v1/games/multiget/thumbnails?universeIds='+csv+'&countPerUniverse=1&defaults=false&size=768x432&format=Webp&isCircular=false').catch(()=>({data:[]})),
+  ]);
+  const vm=new Map((v.data||[]).map(x=>[Number(x.id),x])),im=new Map((t.data||[]).map(x=>[Number(x.universeId),x.thumbnails?.find(y=>y.state==='Completed')?.imageUrl||null]));
+  for(const g of d.data||[]){
+   const id=Number(g.id),vote=vm.get(id),total=Number(vote?.upVotes||0)+Number(vote?.downVotes||0),c=g.creator||{},cid=Number(c.id||0),name=String(g.name||'Untitled experience');
+   out.push({universe_id:id,place_id:Number(g.rootPlaceId||0),name:name.slice(0,200),slug:(name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,200)||'experience')+'-'+id,description:String(g.description||'').slice(0,10000),playing:Number(g.playing||0),visits:Number(g.visits||0),genre:String(g.genre_l1||g.genre||'Other').slice(0,100),subgenre:String(g.genre_l2||'').slice(0,100),image:im.get(id)||null,rating:total?Number(vote.upVotes)/total*100:null,up_votes:vote?.upVotes??null,down_votes:vote?.downVotes??null,updated_at:g.updated||null,max_players:Math.max(1,Number(g.maxPlayers||1)),creator_id:cid>0?cid:null,creator_type:cid>0?(/group/i.test(String(c.type))?'Group':'User'):null,creator_name:c.name?String(c.name).slice(0,200):null});
   }
-  return response.json();
-}
-
-const startedAt = Date.now();
-console.log('Starting TRGI Roblox discovery...');
-const ids = await discover();
-console.log(`Discovered ${ids.length} unique universe IDs.`);
-const games = await enrich(ids);
-console.log(`Enriched ${games.length} experiences; posting to Lovable Cloud.`);
-let upserted = 0;
-for (let i = 0; i < games.length; i += 100) {
-  const result = await sendBatch(games.slice(i, i + 100));
-  upserted += Number(result.upserted ?? 0);
   await sleep(150);
+ }
+ return out;
 }
-console.log(JSON.stringify({ discovered: ids.length, enriched: games.length, upserted, apiFailures, durationMs: Date.now() - startedAt }));
+async function send(games){
+ const r=await fetch(SITE+'/api/public/ingest',{method:'POST',headers:{'content-type':'application/json','x-ingest-secret':SECRET},body:JSON.stringify({games}),signal:AbortSignal.timeout(45000)});
+ if(!r.ok)throw new Error('Ingest HTTP '+r.status+': '+(await r.text()).slice(0,500));return r.json();
+}
+console.log('TRGI crawl starting: '+topics.length+' search terms.');
+await explore();await search();await related();await creatorCrawl();
+const found=[...ids].slice(0,MAX_IDS);console.log('Discovered '+found.length+' unique universes.');
+const games=await enrich(found);let upserted=0;
+for(let i=0;i<games.length;i+=BATCH){const r=await send(games.slice(i,i+BATCH));upserted+=Number(r.upserted||r.received||0);console.log('Ingested '+Math.min(i+BATCH,games.length)+'/'+games.length);}
+state.ids=[...ids].sort((a,b)=>a-b);state.groups=[...groups];state.users=[...users];state.updatedAt=new Date().toISOString();
+await writeFile(STATE,JSON.stringify(state,null,2)+'\n');
+console.log(JSON.stringify({discovered:found.length,enriched:games.length,upserted,searchTerms:topics.length,groupCreators:groups.size,userCreators:users.size,failures}));
