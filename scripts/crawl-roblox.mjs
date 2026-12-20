@@ -50,11 +50,11 @@ function collectIds(value) {
   for (const child of Object.values(value)) if (child && typeof child === 'object') collectIds(child);
 }
 
-async function fetchPage(query, token) {
+async function fetchPage(query, token, sessionId) {
   const url = new URL('https://apis.roblox.com/search-api/omni-search');
   url.searchParams.set('searchQuery', query);
   url.searchParams.set('pageToken', token ?? '');
-  url.searchParams.set('sessionId', crypto.randomUUID());
+  url.searchParams.set('sessionId', sessionId);
   url.searchParams.set('pageType', 'all');
   for (let attempt = 0; attempt < 4; attempt++) {
     const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
@@ -72,12 +72,13 @@ const queue = [...topics];
 async function worker() {
   while (queue.length) {
     const query = queue.shift();
-    const cursor = state.cursors[query] ?? { token: '', exhaustedAt: null };
+    const cursor = state.cursors[query] ?? { token: '', sessionId: crypto.randomUUID(), exhaustedAt: null };
+    cursor.sessionId ??= crypto.randomUUID();
     if (cursor.exhaustedAt && Date.now() - Date.parse(cursor.exhaustedAt) < 30 * 86400000) continue;
-    if (cursor.exhaustedAt) { cursor.token = ''; cursor.exhaustedAt = null; }
+    if (cursor.exhaustedAt) { cursor.token = ''; cursor.sessionId = crypto.randomUUID(); cursor.exhaustedAt = null; }
     try {
       const before = ids.size;
-      const data = await fetchPage(query, cursor.token ?? '');
+      const data = await fetchPage(query, cursor.token ?? '', cursor.sessionId);
       collectIds(data);
       added += ids.size - before;
       const next = typeof data?.nextPageToken === 'string' ? data.nextPageToken : '';
