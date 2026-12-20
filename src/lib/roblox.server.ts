@@ -8,15 +8,11 @@ const defaultSortIds = ['top-playing-now','top-trending','up-and-coming','top-re
 // Roblox's public search is query-driven, so these sweeps are a sampled index,
 // not a claim that every experience on the platform has been enumerated.
 const discoveryQueries = [
-  'obby','roleplay','simulator','horror','tycoon','anime','rpg','racing','hangout',
-  'survival','sports','adventure','pet simulator','story','fashion','building','music',
-  'tower defense','battle royale','mystery','puzzle','parkour','life simulation',
-  'restaurant','farming','school roleplay','zombie','superhero','obby multiplayer',
-  'car driving','escape room','strategy','boss fight','open world','shooter',
-  'collecting','dress up','competition','social hangout','hide and seek',
-  'building tycoon','survival horror','adventure story','vehicle simulator',
-  'pet roleplay','fashion show','city roleplay','military roleplay','sports simulator',
-  'racing simulator','anime fighting','anime adventure','escape obby',
+  'obby','roleplay','simulator','horror','tycoon','anime','rpg','racing',
+  'hangout','survival','sports','adventure','pet simulator','story',
+  'fashion','building','music','tower defense','battle royale','mystery',
+  'puzzle','parkour','life simulation','restaurant','farming','zombie',
+  'superhero','car driving','escape room','strategy','open world','shooter',
 ];
 const sessionId = crypto.randomUUID();
 let cache: Catalog | null = null;
@@ -85,12 +81,12 @@ async function discoverUniverseIds() {
   const searchTask = (async () => {
     // Roblox search returns a nextPageToken. Walk several pages per topic,
     // merging IDs as we go, with bounded concurrency to avoid rate limiting.
-    for (let offset = 0; offset < discoveryQueries.length; offset += 4) {
-      const batch = discoveryQueries.slice(offset, offset + 4);
+    for (let offset = 0; offset < discoveryQueries.length; offset += 6) {
+      const batch = discoveryQueries.slice(offset, offset + 6);
       await Promise.allSettled(batch.map(async query => {
         let pageToken = '';
         const seenTokens = new Set<string>();
-        for (let page = 0; page < 5; page++) {
+        for (let page = 0; page < 3; page++) {
           const url = `https://apis.roblox.com/search-api/omni-search?searchQuery=${encodeURIComponent(query)}&pageToken=${encodeURIComponent(pageToken)}&sessionId=${sessionId}&pageType=all`;
           const data = await request(url);
           collectIds(data, ids);
