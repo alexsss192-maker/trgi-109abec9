@@ -6,9 +6,9 @@ const defaultSortIds = ['top-playing-now','top-trending','up-and-coming','top-re
 const discoveryQueries = [
   'obby','roleplay','simulator','horror','tycoon','anime','rpg','racing',
   'hangout','survival','sports','adventure','pet simulator','story',
-  'fashion','building','music','tower defense','battle royale','mystery',
+  'fashion','building','music','tower defense','mystery',
   'puzzle','parkour','life simulation','restaurant','farming','zombie',
-  'superhero','car driving','escape room','strategy','open world','shooter',
+  'superhero','car driving','escape room','strategy','open world',
 ];
 const sessionId = crypto.randomUUID();
 let cache: Catalog | null = null;
