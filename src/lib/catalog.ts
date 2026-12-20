@@ -1,5 +1,5 @@
 export type Game = { id: number; placeId: number; name: string; slug: string; description: string; playing: number; visits: number; genre: string; subgenre: string; image: string | null; rating: number | null; upVotes: number | null; downVotes: number | null; updated: string; maxPlayers: number };
-export type Catalog = { games: Game[]; fetchedAt: string | null; error: string | null; stale: boolean };
+export type Catalog = { games: Game[]; totalCount?: number; fetchedAt: string | null; error: string | null; stale: boolean };
 export type Filters = { q?: string; genre?: string; sort?: string; players?: string; rating?: string; page?: number };
 export const collections = [
  { slug: 'horror', title: 'Keep the lights on.', name: 'Best Roblox Horror Games', description: 'Atmospheric worlds, unexpected scares, and a little courage. Explore horror experiences in the index.', genre: 'Horror', icon: 'ghost' },
@@ -30,7 +30,7 @@ function distance(a: string, b: string) {
 }
 export function filterGames(games: Game[], f: Filters = {}) {
  const q=(f.q??'').toLowerCase().trim();
- let result=games.filter(g=> g.playing>0 && (!f.genre||category(g)===f.genre) && (!f.players||g.playing>=Number(f.players)) && (!f.rating||(g.rating!==null&&g.rating>=Number(f.rating))));
+ let result=games.filter(g=> (!f.genre||category(g)===f.genre) && (!f.players||g.playing>=Number(f.players)) && (!f.rating||(g.rating!==null&&g.rating>=Number(f.rating))));
  if(q) {
  const similar=q.match(/(?:similar to|like)\s+(.+)/)?.[1];
  if(similar) { const target=games.find(g=>g.name.toLowerCase().includes(similar)); result=target?result.filter(g=>g.id!==target.id&&category(g)===category(target)):[]; }
