@@ -60,13 +60,15 @@ async function explore(){
  });
 }
 async function search(){
- const sid=crypto.randomUUID();
  await parallel(topics,CONCURRENCY,async q=>{
-  let token=state.cursors?.[q]?.token||'';const seen=new Set();
+  state.cursors=state.cursors||{};
+  const cursor=state.cursors[q]||{};
+  const sid=cursor.sessionId||crypto.randomUUID();
+  let token=cursor.token||'';const seen=new Set();
   for(let p=0;p<MAX_PAGES&&ids.size<MAX_IDS;p++){
    const u=new URL('https://apis.roblox.com/search-api/omni-search');u.searchParams.set('searchQuery',q);u.searchParams.set('pageToken',token);u.searchParams.set('sessionId',sid);u.searchParams.set('pageType','Game');
    const d=await get(u);collect(d);const next=typeof d.nextPageToken==='string'?d.nextPageToken:'';
-   state.cursors=state.cursors||{};state.cursors[q]={token:next,updatedAt:new Date().toISOString()};
+   state.cursors[q]={sessionId:sid,token:next,updatedAt:new Date().toISOString()};
    if(!next||seen.has(next)){state.cursors[q].token='';break;}seen.add(next);token=next;await sleep(100);
   }
  });
