@@ -55,7 +55,7 @@ async function fetchPage(query, token, sessionId) {
   url.searchParams.set('searchQuery', query);
   url.searchParams.set('pageToken', token ?? '');
   url.searchParams.set('sessionId', sessionId);
-  url.searchParams.set('pageType', 'all');
+  url.searchParams.set('pageType', 'Game');
   for (let attempt = 0; attempt < 4; attempt++) {
     const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
     if (response.ok) return response.json();
