@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { isJunkName, nextRefreshAt, qualityStatus } from '@/lib/game-quality';
+import { isJunkName, isPublicIndexEligible, nextRefreshAt, qualityStatus } from '@/lib/game-quality';
 
 type IncomingGame = {
   universe_id: number;
@@ -120,9 +120,16 @@ export const Route = createFileRoute('/api/public/ingest')({
         const now = new Date();
         const nowIso = now.toISOString();
 
-        // Server-side quality triage — never trust client quality labels
+        // Only persist public-index-eligible games (playing >= 1, not starter places).
+        // Zero-player / junk rows are skipped entirely so they never appear in the catalog.
         const rows = (games as IncomingGame[])
-          .filter((g) => !isJunkName(g.name))
+          .filter((g) =>
+            isPublicIndexEligible({
+              name: g.name,
+              place_id: Number(g.place_id),
+              playing: Number(g.playing),
+            }),
+          )
           .map((g) => {
             const playing = Number(g.playing);
             const visits = Number(g.visits);
@@ -157,10 +164,17 @@ export const Route = createFileRoute('/api/public/ingest')({
               refreshed_at: nowIso,
               next_refresh_at: nextRefreshAt(playing, now),
             };
-          });
+          })
+          .filter((r) => r.quality_status !== 'rejected' && r.playing >= 1);
 
         if (!rows.length) {
-          return Response.json({ ok: true, received: 0, upserted: 0, rejected: games.length });
+          return Response.json({
+            ok: true,
+            received: games.length,
+            upserted: 0,
+            rejected: games.length,
+            reason: 'all rows filtered (need playing >= 1, non-starter name)',
+          });
         }
 
         try {
@@ -172,12 +186,11 @@ export const Route = createFileRoute('/api/public/ingest')({
             console.error('[TRGI ingest] Supabase upsert failed:', error.message);
             return Response.json({ error: 'Database write failed' }, { status: 502 });
           }
-          const rejected = games.length - rows.length;
           return Response.json({
             ok: true,
             received: games.length,
             upserted: rows.length,
-            rejected,
+            rejected: games.length - rows.length,
           });
         } catch (error) {
           console.error('[TRGI ingest] Endpoint failure:', error);

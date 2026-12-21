@@ -1,5 +1,9 @@
 /** Shared quality / refresh helpers for ingest and crawlers. */
 
+/**
+ * Account starter places and empty templates.
+ * Includes "{username}'s Place" which Roblox creates for new accounts.
+ */
 export function isJunkName(name: string): boolean {
   const n = String(name || '').trim().toLowerCase();
   if (!n) return true;
@@ -14,10 +18,29 @@ export function isJunkName(name: string): boolean {
     /^my place$/i.test(n) ||
     /^starter place$/i.test(n) ||
     /^default place$/i.test(n) ||
-    /'s place$/i.test(n) ||
+    /^new place$/i.test(n) ||
+    /^spawn$/i.test(n) ||
+    // "Alex's Place", "user123's Place", curly/smart apostrophes
+    /[''\u2019]s place$/i.test(n) ||
+    /[''\u2019]s experience$/i.test(n) ||
+    /[''\u2019]s game$/i.test(n) ||
     /^test(\s|$)/i.test(n) ||
-    /^asdf/i.test(n)
+    /^asdf/i.test(n) ||
+    /^qwerty/i.test(n) ||
+    /^workspace$/i.test(n)
   );
+}
+
+/** Public index rule: must currently have at least one player. */
+export function isPublicIndexEligible(input: {
+  name: string;
+  place_id: number;
+  playing: number;
+}): boolean {
+  if (!input.place_id || input.place_id <= 0) return false;
+  if (Number(input.playing) < 1) return false;
+  if (isJunkName(input.name)) return false;
+  return true;
 }
 
 export type QualityStatus =
@@ -34,10 +57,10 @@ export function qualityStatus(input: {
   visits: number;
 }): QualityStatus {
   if (isJunkName(input.name) || !input.place_id || input.place_id <= 0) return 'rejected';
+  // Zero players = not shown in public index (starter places, abandoned)
+  if (input.playing < 1) return 'rejected';
   if (input.playing >= 10) return 'verified';
   if (input.playing >= 1) return 'active';
-  if (input.visits >= 1000) return 'established';
-  if (input.playing === 0 && input.visits < 500) return 'rejected';
   return 'unverified';
 }
 

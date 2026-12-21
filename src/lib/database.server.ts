@@ -42,23 +42,29 @@ function mapRow(row: DbGame): Game {
   };
 }
 
+/** Public catalog: non-rejected AND currently has players. */
+function publicGamesQuery(admin: any) {
+  return admin
+    .from('games')
+    .neq('quality_status', 'rejected')
+    .gt('playing', 0);
+}
+
 export async function readCatalogFromDatabase(): Promise<Catalog> {
   const admin = supabaseAdmin as any;
-  const countResult = await admin
-    .from('games')
-    .select('universe_id', { count: 'exact', head: true })
-    .neq('quality_status', 'rejected');
+  const countResult = await publicGamesQuery(admin).select('universe_id', {
+    count: 'exact',
+    head: true,
+  });
   if (countResult.error) throw new Error(`Supabase catalog count failed: ${countResult.error.message}`);
   const totalCount = Number(countResult.count ?? 0);
   const rows: DbGame[] = [];
   for (let from = 0; from < Math.min(totalCount, MAX_CATALOG_ROWS); from += PAGE_SIZE) {
     const to = Math.min(from + PAGE_SIZE - 1, MAX_CATALOG_ROWS - 1);
-    const result = await admin
-      .from('games')
+    const result = await publicGamesQuery(admin)
       .select(
         'universe_id,place_id,name,slug,description,playing,visits,genre,subgenre,image,rating,up_votes,down_votes,updated_at,max_players',
       )
-      .neq('quality_status', 'rejected')
       .order('playing', { ascending: false })
       .order('visits', { ascending: false })
       .range(from, to);
@@ -66,7 +72,7 @@ export async function readCatalogFromDatabase(): Promise<Catalog> {
     rows.push(...((result.data ?? []) as DbGame[]));
   }
   return {
-    games: rows.map(mapRow),
+    games: rows.map(mapRow).filter((g) => g.playing >= 1),
     totalCount,
     fetchedAt: new Date().toISOString(),
     error: null,
@@ -74,7 +80,6 @@ export async function readCatalogFromDatabase(): Promise<Catalog> {
   };
 }
 
-/** Server-side page of catalog (for future UI migration off full dump). */
 export async function searchCatalogPage(opts: {
   q?: string;
   genre?: string;
@@ -86,13 +91,10 @@ export async function searchCatalogPage(opts: {
   const limit = Math.max(1, Math.min(100, opts.limit ?? 48));
   const offset = Math.max(0, opts.offset ?? 0);
 
-  let query = admin
-    .from('games')
-    .select(
-      'universe_id,place_id,name,slug,description,playing,visits,genre,subgenre,image,rating,up_votes,down_votes,updated_at,max_players',
-      { count: 'exact' },
-    )
-    .neq('quality_status', 'rejected');
+  let query = publicGamesQuery(admin).select(
+    'universe_id,place_id,name,slug,description,playing,visits,genre,subgenre,image,rating,up_votes,down_votes,updated_at,max_players',
+    { count: 'exact' },
+  );
 
   if (opts.genre) query = query.eq('genre', opts.genre);
   if (opts.q?.trim()) {
@@ -109,7 +111,7 @@ export async function searchCatalogPage(opts: {
   const { data, error, count } = await query.range(offset, offset + limit - 1);
   if (error) throw new Error(error.message);
   return {
-    games: ((data ?? []) as DbGame[]).map(mapRow),
+    games: ((data ?? []) as DbGame[]).map(mapRow).filter((g) => g.playing >= 1),
     totalCount: Number(count ?? 0),
   };
 }

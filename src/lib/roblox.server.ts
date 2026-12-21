@@ -1,13 +1,12 @@
 import { slugify, type Catalog, type Game } from './catalog';
 import { discoveredUniverseIds } from './roblox-index.generated';
+import { isJunkName } from './game-quality';
 
-/** Known high-traffic experiences so edge fallback is never a blank wall of 30 untitled cards. */
 const seedUniverseIds = [
   994732206, 245662005, 383310974, 1000233041, 1686885941, 2440500124, 2619619496, 2316994223,
   111958650, 650498636, 88070565, 6035872082, 5361032378, 3317771874, 3462404408, 1537690962,
   47545, 321778215, 658757714, 212154879, 926687383, 115797356, 2008546478, 2239430935,
   4372279972, 442738337, 7018190066, 4777817887, 5293755937, 110400634, 1526814825, 66654135,
-  // Extra popular anchors
   2753915549, 920587237, 2788229376, 8737899170, 4924922122, 286090429, 189707, 606849621,
   13772394625, 116495829188952, 109983003079187, 7436755782, 3260590327, 8737602449,
   17625359962, 15532962292, 8736168841, 142823291, 292439477, 4623386862, 10545269563,
@@ -107,12 +106,10 @@ function pickImageUrl(entry: {
   return any?.imageUrl ?? null;
 }
 
-/** Fetch cover art + icons; never leave image null when Roblox has one. */
 async function fetchImages(universeIds: number[]): Promise<Map<number, string | null>> {
   const map = new Map<number, string | null>();
   if (!universeIds.length) return map;
   const csv = universeIds.join(',');
-
   const [covers, icons] = await Promise.all([
     request(
       `https://thumbnails.roblox.com/v1/games/multiget/thumbnails?universeIds=${csv}&countPerUniverse=1&defaults=true&size=768x432&format=Png&isCircular=false`,
@@ -121,7 +118,6 @@ async function fetchImages(universeIds: number[]): Promise<Map<number, string | 
       `https://thumbnails.roblox.com/v1/games/icons?universeIds=${csv}&size=512x512&format=Png&isCircular=false`,
     ).catch(() => ({ data: [] })),
   ]);
-
   for (const item of covers.data ?? []) {
     const id = Number(item.universeId ?? item.targetId);
     if (!id) continue;
@@ -166,6 +162,8 @@ async function enrichUniverseIds(universeIds: number[]): Promise<Game[]> {
 
     return ((details.data ?? []) as Raw[])
       .filter((g) => g?.id && g.rootPlaceId && String(g.name || '').trim())
+      .filter((g) => Number(g.playing ?? 0) >= 1)
+      .filter((g) => !isJunkName(g.name))
       .map((g) => {
         const vote = (votes.data as Votes[] | undefined)?.find((item) => item.id === g.id);
         const total = vote ? vote.upVotes + vote.downVotes : 0;
@@ -193,6 +191,7 @@ async function enrichUniverseIds(universeIds: number[]): Promise<Game[]> {
     .filter((result): result is PromiseFulfilledResult<Game[]> => result.status === 'fulfilled')
     .flatMap((result) => result.value)
     .filter((game, index, all) => all.findIndex((other) => other.id === game.id) === index)
+    .filter((g) => g.playing >= 1 && !isJunkName(g.name))
     .sort((a, b) => b.playing - a.playing || b.visits - a.visits);
 }
 
@@ -246,7 +245,7 @@ async function load(): Promise<Catalog> {
     const games = await enrichUniverseIds(universeIds);
     if (!games.length) throw new Error('Roblox returned no experience details');
     cache = { games, totalCount: games.length, fetchedAt: new Date().toISOString(), error: null, stale: false };
-    console.info(`TRGI catalog loaded ${games.length} experiences from ${universeIds.length} discovered IDs`);
+    console.info(`TRGI catalog loaded ${games.length} experiences with players from ${universeIds.length} IDs`);
     return cache;
   } catch (error) {
     console.error('Roblox catalog refresh failed', error);
@@ -277,10 +276,6 @@ export async function readCatalog(): Promise<Catalog> {
   }
 }
 
-/**
- * Rehydrates the static ID list with full metadata + thumbnails.
- * Used when the database is empty and broad live discovery fails.
- */
 export async function readCatalogFromStaticIndex(): Promise<Catalog> {
   const ids = [...new Set([...seedUniverseIds, ...discoveredUniverseIds])].filter(
     (id) => Number.isSafeInteger(id) && id > 0,
