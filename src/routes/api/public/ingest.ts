@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router';
+import { isJunkName, nextRefreshAt, qualityStatus } from '@/lib/game-quality';
 
 type IncomingGame = {
   universe_id: number;
@@ -27,25 +28,43 @@ function validGame(value: unknown): value is IncomingGame {
   const positiveId = (v: unknown) => Number.isSafeInteger(Number(v)) && Number(v) > 0;
   const nonNegative = (v: unknown) => Number.isFinite(Number(v)) && Number(v) >= 0;
   const nullableNonNegative = (v: unknown) => v === null || nonNegative(v);
-  const validImage = g['image'] === null || (
-    typeof g['image'] === 'string' && g['image'].length <= 2048 &&
-    /^https?:\/\//i.test(g['image'])
-  );
-  return positiveId(g['universe_id']) && positiveId(g['place_id']) &&
-    typeof g['name'] === 'string' && g['name'].trim().length > 0 && g['name'].length <= 200 &&
-    typeof g['slug'] === 'string' && g['slug'].length > 0 && g['slug'].length <= 240 &&
-    typeof g['description'] === 'string' && g['description'].length <= 10000 &&
-    nonNegative(g['playing']) && nonNegative(g['visits']) &&
-    typeof g['genre'] === 'string' && g['genre'].length <= 100 &&
-    typeof g['subgenre'] === 'string' && g['subgenre'].length <= 100 &&
+  const validImage =
+    g['image'] === null ||
+    (typeof g['image'] === 'string' &&
+      g['image'].length <= 2048 &&
+      /^https?:\/\//i.test(g['image']));
+  return (
+    positiveId(g['universe_id']) &&
+    positiveId(g['place_id']) &&
+    typeof g['name'] === 'string' &&
+    g['name'].trim().length > 0 &&
+    g['name'].length <= 200 &&
+    typeof g['slug'] === 'string' &&
+    g['slug'].length > 0 &&
+    g['slug'].length <= 240 &&
+    typeof g['description'] === 'string' &&
+    g['description'].length <= 10000 &&
+    nonNegative(g['playing']) &&
+    nonNegative(g['visits']) &&
+    typeof g['genre'] === 'string' &&
+    g['genre'].length <= 100 &&
+    typeof g['subgenre'] === 'string' &&
+    g['subgenre'].length <= 100 &&
     validImage &&
-    (g['rating'] === null || (Number.isFinite(Number(g['rating'])) && Number(g['rating']) >= 0 && Number(g['rating']) <= 100)) &&
-    nullableNonNegative(g['up_votes']) && nullableNonNegative(g['down_votes']) &&
-    (g['updated_at'] === null || (typeof g['updated_at'] === 'string' && Number.isFinite(Date.parse(g['updated_at'])))) &&
+    (g['rating'] === null ||
+      (Number.isFinite(Number(g['rating'])) &&
+        Number(g['rating']) >= 0 &&
+        Number(g['rating']) <= 100)) &&
+    nullableNonNegative(g['up_votes']) &&
+    nullableNonNegative(g['down_votes']) &&
+    (g['updated_at'] === null ||
+      (typeof g['updated_at'] === 'string' && Number.isFinite(Date.parse(g['updated_at'])))) &&
     positiveId(g['max_players']) &&
     (g['creator_id'] === null || positiveId(g['creator_id'])) &&
     (g['creator_type'] === null || g['creator_type'] === 'User' || g['creator_type'] === 'Group') &&
-    (g['creator_name'] === null || (typeof g['creator_name'] === 'string' && g['creator_name'].length <= 200));
+    (g['creator_name'] === null ||
+      (typeof g['creator_name'] === 'string' && g['creator_name'].length <= 200))
+  );
 }
 
 function matchesSecret(expected: string, supplied: string): boolean {
@@ -88,7 +107,9 @@ export const Route = createFileRoute('/api/public/ingest')({
 
         const games = Array.isArray(body)
           ? body
-          : (body && typeof body === 'object' ? (body as { games?: unknown }).games : null);
+          : body && typeof body === 'object'
+            ? (body as { games?: unknown }).games
+            : null;
         if (!Array.isArray(games) || games.length < 1 || games.length > 200) {
           return Response.json({ error: 'Send between 1 and 200 games per batch' }, { status: 400 });
         }
@@ -96,35 +117,68 @@ export const Route = createFileRoute('/api/public/ingest')({
           return Response.json({ error: 'One or more game records are invalid' }, { status: 422 });
         }
 
-        const now = new Date().toISOString();
-        const rows = games.map((g: IncomingGame) => ({
-          ...g,
-          universe_id: Number(g.universe_id),
-          place_id: Number(g.place_id),
-          playing: Number(g.playing),
-          visits: Number(g.visits),
-          max_players: Number(g.max_players),
-          rating: g.rating === null ? null : Number(g.rating),
-          up_votes: g.up_votes === null ? null : Number(g.up_votes),
-          down_votes: g.down_votes === null ? null : Number(g.down_votes),
-          creator_id: g.creator_id === null ? null : Number(g.creator_id),
-          quality_status: Number(g.playing) > 0 ? 'active' : Number(g.visits) > 1000 ? 'established' : 'unverified',
-          last_seen_at: now,
-          refreshed_at: now,
-        }));
+        const now = new Date();
+        const nowIso = now.toISOString();
+
+        // Server-side quality triage — never trust client quality labels
+        const rows = (games as IncomingGame[])
+          .filter((g) => !isJunkName(g.name))
+          .map((g) => {
+            const playing = Number(g.playing);
+            const visits = Number(g.visits);
+            const place_id = Number(g.place_id);
+            const status = qualityStatus({
+              name: g.name,
+              place_id,
+              playing,
+              visits,
+            });
+            return {
+              universe_id: Number(g.universe_id),
+              place_id,
+              name: g.name.trim().slice(0, 200),
+              slug: g.slug.slice(0, 240),
+              description: g.description.slice(0, 10000),
+              playing,
+              visits,
+              genre: g.genre.slice(0, 100),
+              subgenre: g.subgenre.slice(0, 100),
+              image: g.image,
+              rating: g.rating === null ? null : Number(g.rating),
+              up_votes: g.up_votes === null ? null : Number(g.up_votes),
+              down_votes: g.down_votes === null ? null : Number(g.down_votes),
+              updated_at: g.updated_at,
+              max_players: Number(g.max_players),
+              creator_id: g.creator_id === null ? null : Number(g.creator_id),
+              creator_type: g.creator_type,
+              creator_name: g.creator_name,
+              quality_status: status,
+              last_seen_at: nowIso,
+              refreshed_at: nowIso,
+              next_refresh_at: nextRefreshAt(playing, now),
+            };
+          });
+
+        if (!rows.length) {
+          return Response.json({ ok: true, received: 0, upserted: 0, rejected: games.length });
+        }
 
         try {
-          // The service-role client is created only inside this Lovable Cloud server handler.
-          // GitHub Actions never receives or connects with Supabase credentials.
           const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
-          const { error } = await supabaseAdmin
-            .from('games')
-            .upsert(rows, { onConflict: 'universe_id' });
+          const { error } = await supabaseAdmin.from('games').upsert(rows, {
+            onConflict: 'universe_id',
+          });
           if (error) {
             console.error('[TRGI ingest] Supabase upsert failed:', error.message);
             return Response.json({ error: 'Database write failed' }, { status: 502 });
           }
-          return Response.json({ ok: true, received: rows.length, upserted: rows.length });
+          const rejected = games.length - rows.length;
+          return Response.json({
+            ok: true,
+            received: games.length,
+            upserted: rows.length,
+            rejected,
+          });
         } catch (error) {
           console.error('[TRGI ingest] Endpoint failure:', error);
           return Response.json({ error: 'Ingestion service unavailable' }, { status: 503 });

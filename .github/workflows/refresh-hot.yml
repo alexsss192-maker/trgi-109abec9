@@ -1,0 +1,39 @@
+name: TRGI hot catalog refresh
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "Max games to refresh"
+        required: false
+        default: "1000"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trgi-refresh-hot
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TRGI_SITE_URL: ${{ secrets.TRGI_SITE_URL }}
+      INGEST_SECRET: ${{ secrets.INGEST_SECRET }}
+      TRGI_REFRESH_LIMIT: ${{ github.event.inputs.limit || '1000' }}
+      TRGI_BATCH_SIZE: "100"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify secrets
+        run: |
+          test -n "$TRGI_SITE_URL" || (echo "::error::Add TRGI_SITE_URL secret" && exit 1)
+          test -n "$INGEST_SECRET" || (echo "::error::Add INGEST_SECRET secret" && exit 1)
+      - name: Refresh top active games
+        run: node scripts/refresh-hot.mjs

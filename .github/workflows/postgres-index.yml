@@ -1,32 +1,32 @@
-name: TRGI Roblox catalog ingestion
+name: TRGI Roblox catalog discovery
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
     inputs:
       max_ids:
-        description: "Max universe IDs to consider this run"
+        description: "Max universe IDs to consider"
         required: false
         default: "80000"
       min_playing:
-        description: "Minimum concurrent players required to ingest"
+        description: "Min concurrent players to ingest (0 allows established long-tail)"
         required: false
         default: "1"
       concurrency:
-        description: "Parallel Roblox request workers (1-8)"
+        description: "Parallel workers 1-6"
         required: false
-        default: "4"
+        default: "3"
 
 permissions:
   contents: read
 
 concurrency:
-  group: trgi-roblox-ingestion
+  group: trgi-roblox-discovery
   cancel-in-progress: false
 
 jobs:
-  ingest:
+  discover:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -34,12 +34,12 @@ jobs:
       INGEST_SECRET: ${{ secrets.INGEST_SECRET }}
       TRGI_MAX_IDS: ${{ github.event.inputs.max_ids || '80000' }}
       TRGI_MIN_PLAYING: ${{ github.event.inputs.min_playing || '1' }}
-      TRGI_CONCURRENCY: ${{ github.event.inputs.concurrency || '4' }}
-      TRGI_PAGES_PER_QUERY: "10"
-      TRGI_SEARCH_WINDOW: "500"
-      TRGI_RELATED_SAMPLE: "800"
+      TRGI_CONCURRENCY: ${{ github.event.inputs.concurrency || '3' }}
+      TRGI_PAGES_PER_QUERY: "8"
+      TRGI_SEARCH_WINDOW: "400"
+      TRGI_RELATED_SAMPLE: "600"
       TRGI_RELATED_HOPS: "2"
-      TRGI_CREATOR_LIMIT: "400"
+      TRGI_CREATOR_LIMIT: "300"
       TRGI_MAX_SEARCH_QUERIES: "2000"
       TRGI_BATCH_SIZE: "100"
     steps:
@@ -47,22 +47,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Restore crawler discovery cursors
+      - name: Restore crawler state
         uses: actions/cache/restore@v4
         with:
           path: scripts/roblox-ingest-state.json
           key: trgi-ingest-state-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             trgi-ingest-state-
-      - name: Verify ingestion configuration
+      - name: Verify configuration
         run: |
           test -n "$TRGI_SITE_URL" || (echo "::error::Add TRGI_SITE_URL as a repository Actions secret." && exit 1)
           test -n "$INGEST_SECRET" || (echo "::error::Add INGEST_SECRET as a repository Actions secret." && exit 1)
-          case "$TRGI_SITE_URL" in https://*) ;; *) echo "::error::TRGI_SITE_URL must be the public HTTPS Lovable domain."; exit 1 ;; esac
-          echo "TRGI_MAX_IDS=$TRGI_MAX_IDS TRGI_MIN_PLAYING=$TRGI_MIN_PLAYING TRGI_CONCURRENCY=$TRGI_CONCURRENCY"
-      - name: Run Roblox discovery and send batches to Lovable Cloud
+          case "$TRGI_SITE_URL" in https://*) ;; *) echo "::error::TRGI_SITE_URL must be public HTTPS."; exit 1 ;; esac
+          echo "max_ids=$TRGI_MAX_IDS min_playing=$TRGI_MIN_PLAYING concurrency=$TRGI_CONCURRENCY"
+      - name: Discover and ingest
         run: node scripts/ingest-roblox-postgres.mjs
-      - name: Save crawler discovery cursors
+      - name: Save crawler state
         if: always()
         uses: actions/cache/save@v4
         with:
