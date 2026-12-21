@@ -1,0 +1,42 @@
+name: TRGI seed active games
+
+on:
+  workflow_dispatch:
+    inputs:
+      seed_limit:
+        description: "Max games to upload (100-5000)"
+        required: false
+        default: "3000"
+      min_playing:
+        description: "Minimum concurrent players"
+        required: false
+        default: "1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trgi-roblox-seed
+  cancel-in-progress: false
+
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      TRGI_SITE_URL: ${{ secrets.TRGI_SITE_URL }}
+      INGEST_SECRET: ${{ secrets.INGEST_SECRET }}
+      TRGI_SEED_LIMIT: ${{ github.event.inputs.seed_limit || '3000' }}
+      TRGI_MIN_PLAYING: ${{ github.event.inputs.min_playing || '1' }}
+      TRGI_BATCH_SIZE: "100"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify secrets
+        run: |
+          test -n "$TRGI_SITE_URL" || (echo "::error::Add TRGI_SITE_URL secret" && exit 1)
+          test -n "$INGEST_SECRET" || (echo "::error::Add INGEST_SECRET secret" && exit 1)
+      - name: Seed games that currently have players
+        run: node scripts/seed-top-games.mjs
