@@ -11,8 +11,18 @@ export function GameImage({ game, hero = false }: { game: Game; hero?: boolean }
         alt={title}
         loading={hero ? 'eager' : 'lazy'}
         fetchPriority={hero ? 'high' : 'auto'}
+        referrerPolicy="no-referrer"
         onError={(e) => {
-          e.currentTarget.style.visibility = 'hidden';
+          // Hide broken CDN urls so the fallback panel can show via CSS empty state,
+          // or swap to a neutral background without a layout hole.
+          e.currentTarget.style.display = 'none';
+          const parent = e.currentTarget.parentElement;
+          if (parent && !parent.querySelector('.image-fallback')) {
+            const fallback = document.createElement('div');
+            fallback.className = 'image-fallback';
+            fallback.innerHTML = `<span>${title.replace(/[<>&"']/g, '')}</span>`;
+            parent.appendChild(fallback);
+          }
         }}
       />
     );
@@ -27,7 +37,6 @@ export function GameImage({ game, hero = false }: { game: Game; hero?: boolean }
 
 export function GameCard({ game }: { game: Game }) {
   const title = (game.name || '').trim();
-  // Defensive: never render placeholder-style cards if one slips past sanitization.
   if (!title || /^roblox experience\s*\d+$/i.test(title)) return null;
 
   return (
